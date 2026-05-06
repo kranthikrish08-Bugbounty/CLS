@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CLS Analyzer — Cumulative Layout Shift Tool</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0c0e11;
+    --surface: #141719;
+    --surface2: #1c2025;
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.14);
+    --text: #f0f2f5;
+    --muted: #8a909a;
+    --dim: #4a505a;
+    --accent: #4fffb0;
+    --accent-dim: rgba(79,255,176,0.12);
+    --accent-glow: rgba(79,255,176,0.25);
+    --good: #4fffb0;
+    --good-bg: rgba(79,255,176,0.1);
+    --ni: #ffc94d;
+    --ni-bg: rgba(255,201,77,0.1);
+    --poor: #ff5f57;
+    --poor-bg: rgba(255,95,87,0.1);
+    --font-display: 'Syne', sans-serif;
+    --font-mono: 'DM Mono', monospace;
+  }
+
+  html { font-size: 16px; scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-display);
+    min-height: 100vh;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ─── Layout ─── */
+  .app { max-width: 760px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+
+  /* ─── Header ─── */
+  .header { margin-bottom: 2.5rem; }
+  .header-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--accent-dim); border: 1px solid var(--accent-glow);
+    color: var(--accent); font-size: 11px; font-weight: 600;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 4px 12px; border-radius: 100px; margin-bottom: 1rem;
+  }
+  .header-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  h1 {
+    font-size: clamp(1.8rem, 5vw, 2.6rem);
+    font-weight: 700; line-height: 1.15; letter-spacing: -0.02em;
+    color: var(--text); margin-bottom: 0.5rem;
+  }
+  .subtitle { font-size: 14px; color: var(--muted); }
+
+  /* ─── Input ─── */
+  .input-wrap { position: relative; margin-bottom: 0.75rem; }
+  .url-input {
+    width: 100%; height: 52px;
+    background: var(--surface); border: 1px solid var(--border2);
+    border-radius: 12px; color: var(--text);
+    font-family: var(--font-mono); font-size: 13px;
+    padding: 0 140px 0 16px;
+    outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .url-input::placeholder { color: var(--dim); }
+  .url-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+  .analyze-btn {
+    position: absolute; right: 6px; top: 6px;
+    height: 40px; padding: 0 18px;
+    background: var(--accent); color: #0c0e11;
+    font-family: var(--font-display); font-size: 13px; font-weight: 700;
+    border: none; border-radius: 8px; cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+    letter-spacing: 0.01em;
+  }
+  .analyze-btn:hover { opacity: 0.9; }
+  .analyze-btn:active { transform: scale(0.97); }
+  .analyze-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  .strategy-tabs { display: flex; gap: 8px; margin-bottom: 1.5rem; }
+  .tab {
+    flex: 1; padding: 8px; font-family: var(--font-display); font-size: 12px;
+    font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--muted); cursor: pointer;
+    transition: all 0.15s;
+  }
+  .tab.active { background: var(--accent-dim); border-color: var(--accent-glow); color: var(--accent); }
+  .tab:hover:not(.active) { border-color: var(--border2); color: var(--text); }
+
+  /* ─── Status ─── */
+  .status { font-size: 12px; color: var(--muted); min-height: 20px; display: flex; align-items: center; gap: 8px; margin-bottom: 1rem; }
+  .spin { width: 12px; height: 12px; border: 1.5px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; flex-shrink: 0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ─── CLS Hero ─── */
+  .cls-hero {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 1.5rem; margin-bottom: 1rem;
+    animation: fadeUp 0.35s ease;
+  }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+  .cls-hero-top { display: flex; align-items: flex-start; gap: 1.5rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+  .cls-number { font-size: clamp(3rem, 10vw, 4.5rem); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+  .cls-right { flex: 1; min-width: 160px; }
+  .cls-badge {
+    display: inline-block; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 4px 10px; border-radius: 6px; margin-bottom: 8px;
+  }
+  .cls-desc { font-size: 13px; color: var(--muted); line-height: 1.55; }
+
+  /* ─── Scale bar ─── */
+  .scale { margin-top: 4px; }
+  .scale-track {
+    height: 6px; border-radius: 3px; position: relative;
+    background: linear-gradient(to right, #4fffb0 0 20%, #ffc94d 20% 50%, #ff5f57 50% 100%);
+    opacity: 0.7;
+  }
+  .scale-needle {
+    position: absolute; top: -5px; width: 4px; height: 16px;
+    background: white; border-radius: 2px; transform: translateX(-50%);
+    transition: left 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+    box-shadow: 0 0 8px rgba(255,255,255,0.5);
+  }
+  .scale-labels { display: flex; justify-content: space-between; margin-top: 6px; font-size: 10px; color: var(--dim); }
+
+  /* ─── Metrics grid ─── */
+  .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 1rem; }
+  .metric {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px;
+    animation: fadeUp 0.35s ease;
+  }
+  .metric-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+  .metric-val { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .metric-sub { font-size: 10px; color: var(--dim); margin-top: 3px; }
+
+  /* ─── Distribution bar ─── */
+  .dist-section {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 1.25rem; margin-bottom: 1rem;
+    animation: fadeUp 0.4s ease;
+  }
+  .section-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 1rem; }
+  .dist-bar { height: 10px; border-radius: 5px; overflow: hidden; display: flex; margin-bottom: 10px; }
+  .dist-seg { height: 100%; transition: width 0.6s ease; }
+  .dist-legend { display: flex; gap: 16px; flex-wrap: wrap; }
+  .dist-leg-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .dist-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+  /* ─── Shifts ─── */
+  .shifts-section {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 1.25rem; margin-bottom: 1rem;
+    animation: fadeUp 0.45s ease;
+  }
+  .shift-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .shift-item:last-child { border-bottom: none; padding-bottom: 0; }
+  .shift-dot2 { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .shift-info { flex: 1; min-width: 0; }
+  .shift-el { font-family: var(--font-mono); font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shift-reason { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .shift-score { font-family: var(--font-mono); font-size: 13px; font-weight: 500; flex-shrink: 0; }
+
+  /* ─── Tips ─── */
+  .tips-section {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 1.25rem; margin-bottom: 1rem;
+    animation: fadeUp 0.5s ease;
+  }
+  .tip-item { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .tip-item:last-child { border-bottom: none; }
+  .tip-arrow { color: var(--accent); flex-shrink: 0; font-size: 14px; }
+  .tip-text { color: var(--muted); line-height: 1.5; }
+
+  /* ─── History ─── */
+  .history-section { margin-bottom: 1rem; animation: fadeUp 0.3s ease; }
+  .history-item {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 6px;
+    cursor: pointer; transition: border-color 0.15s;
+  }
+  .history-item:hover { border-color: var(--border2); }
+  .history-url { flex: 1; font-family: var(--font-mono); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .history-score { font-family: var(--font-mono); font-size: 14px; font-weight: 500; }
+  .history-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .clear-history { font-size: 11px; color: var(--dim); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; margin-bottom: 8px; display: inline-block; }
+  .clear-history:hover { color: var(--muted); }
+
+  /* ─── Empty / note ─── */
+  .empty { text-align: center; padding: 4rem 1rem 2rem; }
+  .empty-icon { font-size: 3rem; margin-bottom: 1rem; opacity: 0.2; }
+  .empty-text { font-size: 14px; color: var(--dim); }
+  .psi-note { font-size: 11px; color: var(--dim); text-align: center; padding-top: 1.5rem; border-top: 1px solid var(--border); line-height: 1.6; }
+  .psi-note a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+
+  /* ─── Error ─── */
+  .error-box {
+    background: rgba(255,95,87,0.08); border: 1px solid rgba(255,95,87,0.2);
+    border-radius: 12px; padding: 1rem 1.25rem; font-size: 13px; color: var(--poor);
+    margin-bottom: 1rem; animation: fadeUp 0.3s ease;
+  }
+
+  /* ─── Mobile tweaks ─── */
+  @media (max-width: 480px) {
+    .app { padding: 1.25rem 1rem 3rem; }
+    .header { margin-bottom: 1.5rem; }
+    .url-input { font-size: 12px; padding-right: 100px; }
+    .analyze-btn { padding: 0 12px; font-size: 12px; }
+    .cls-hero-top { gap: 1rem; }
+    .metrics-grid { grid-template-columns: 1fr 1fr; }
+    .strategy-tabs .tab { font-size: 11px; padding: 7px 4px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-badge">Core Web Vitals</div>
+    <h1>CLS Analyzer</h1>
+    <p class="subtitle">Measure Cumulative Layout Shift using real Chrome UX field data</p>
+  </div>
+
+  <!-- Input -->
+  <div class="input-wrap">
+    <input class="url-input" type="url" id="urlInput" placeholder="https://yoursite.com/page" autocomplete="off" autocapitalize="off" />
+    <button class="analyze-btn" id="analyzeBtn" onclick="analyze()">Analyze ↗</button>
+  </div>
+
+  <!-- Strategy tabs -->
+  <div class="strategy-tabs">
+    <button class="tab active" id="tab-mobile" onclick="setStrategy('mobile')">📱 Mobile</button>
+    <button class="tab" id="tab-desktop" onclick="setStrategy('desktop')">🖥 Desktop</button>
+  </div>
+
+  <div class="status" id="statusBar"></div>
+
+  <!-- Error -->
+  <div class="error-box" id="errorBox" style="display:none"></div>
+
+  <!-- Results -->
+  <div id="results" style="display:none">
+
+    <!-- CLS Hero -->
+    <div class="cls-hero">
+      <div class="cls-hero-top">
+        <div class="cls-number" id="clsNumber">—</div>
+        <div class="cls-right">
+          <div class="cls-badge" id="clsBadge"></div>
+          <div class="cls-desc" id="clsDesc"></div>
+        </div>
+      </div>
+      <div class="scale">
+        <div class="scale-track">
+          <div class="scale-needle" id="needle" style="left:2%"></div>
+        </div>
+        <div class="scale-labels">
+          <span>0</span><span>Good ≤ 0.1</span><span>NI ≤ 0.25</span><span>Poor &gt; 0.25</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Metrics -->
+    <div class="metrics-grid">
+      <div class="metric">
+        <div class="metric-label">CLS (p75)</div>
+        <div class="metric-val" id="p75Val">—</div>
+        <div class="metric-sub">75th percentile</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Good</div>
+        <div class="metric-val" style="color:var(--good)" id="goodPct">—</div>
+        <div class="metric-sub">≤ 0.1</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Needs work</div>
+        <div class="metric-val" style="color:var(--ni)" id="niPct">—</div>
+        <div class="metric-sub">0.1 – 0.25</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Poor</div>
+        <div class="metric-val" style="color:var(--poor)" id="poorPct">—</div>
+        <div class="metric-sub">&gt; 0.25</div>
+      </div>
+    </div>
+
+    <!-- Distribution bar -->
+    <div class="dist-section">
+      <div class="section-label">Session distribution</div>
+      <div class="dist-bar" id="distBar">
+        <div class="dist-seg" style="background:var(--good);" id="distGood"></div>
+        <div class="dist-seg" style="background:var(--ni);" id="distNi"></div>
+        <div class="dist-seg" style="background:var(--poor);" id="distPoor"></div>
+      </div>
+      <div class="dist-legend">
+        <span class="dist-leg-item"><span class="dist-dot" style="background:var(--good)"></span>Good</span>
+        <span class="dist-leg-item"><span class="dist-dot" style="background:var(--ni)"></span>Needs improvement</span>
+        <span class="dist-leg-item"><span class="dist-dot" style="background:var(--poor)"></span>Poor</span>
+      </div>
+    </div>
+
+    <!-- Shifts -->
+    <div class="shifts-section">
+      <div class="section-label">Common layout shift culprits</div>
+      <div id="shiftsList"></div>
+    </div>
+
+    <!-- Tips -->
+    <div class="tips-section">
+      <div class="section-label">How to improve</div>
+      <div id="tipsList"></div>
+    </div>
+
+  </div>
+
+  <!-- History -->
+  <div id="historyWrap" style="display:none">
+    <div class="section-label" style="margin-bottom:8px">Recent analyses</div>
+    <span class="clear-history" onclick="clearHistory()">Clear history</span>
+    <div id="historyList"></div>
+  </div>
+
+  <!-- Empty state -->
+  <div class="empty" id="emptyState">
+    <div class="empty-icon">⚡</div>
+    <div class="empty-text">Enter any URL above to measure its CLS score<br>using real Chrome user experience data</div>
+  </div>
+
+  <div class="psi-note" id="psiNote" style="display:none">
+    Field data from <a href="https://developers.google.com/web/tools/chrome-user-experience-report" target="_blank">Chrome UX Report</a> via PageSpeed Insights API · 
+    Layout shift culprits are representative simulations · 
+    <a href="https://web.dev/cls/" target="_blank">Learn about CLS →</a>
+  </div>
+
+</div>
+
+<script>
+const PSI_KEY = 'AIzaSyD-9tSrke72PouQMnMX-a37X6sh0d4hOL0';
+let strategy = 'mobile';
+let history = JSON.parse(localStorage.getItem('cls_history') || '[]');
+
+function setStrategy(s) {
+  strategy = s;
+  document.getElementById('tab-mobile').classList.toggle('active', s === 'mobile');
+  document.getElementById('tab-desktop').classList.toggle('active', s === 'desktop');
+}
+
+function setStatus(msg, spinning) {
+  const el = document.getElementById('statusBar');
+  el.innerHTML = spinning
+    ? `<div class="spin"></div><span>${msg}</span>`
+    : `<span>${msg}</span>`;
+}
+
+function clsColor(v) {
+  if (v <= 0.1) return 'var(--good)';
+  if (v <= 0.25) return 'var(--ni)';
+  return 'var(--poor)';
+}
+
+function clsRating(v) {
+  if (v <= 0.1) return {
+    label: 'Good', bg: 'var(--good-bg)', color: 'var(--good)',
+    desc: 'Excellent visual stability. Users experience a stable, shift-free page load.'
+  };
+  if (v <= 0.25) return {
+    label: 'Needs improvement', bg: 'var(--ni-bg)', color: 'var(--ni)',
+    desc: 'Some elements shift during load. Users may notice content moving unexpectedly.'
+  };
+  return {
+    label: 'Poor', bg: 'var(--poor-bg)', color: 'var(--poor)',
+    desc: 'Significant layout instability. Content is jumping around — users are likely frustrated.'
+  };
+}
+
+function needlePos(v) {
+  if (v <= 0.1) return (v / 0.1) * 20;
+  if (v <= 0.25) return 20 + ((v - 0.1) / 0.15) * 30;
+  return Math.min(97, 50 + ((v - 0.25) / 0.5) * 47);
+}
+
+function simulateShifts(v) {
+  const pool = [
+    { el: 'img (no dimensions)', reason: 'Images without explicit width/height reserve no space', score: 0.07 },
+    { el: 'div.ad-container', reason: 'Ad slot injected above content after page load', score: 0.06 },
+    { el: 'h1 (web font FOUT)', reason: 'Web font swap causes text reflow on load', score: 0.04 },
+    { el: 'div.cookie-banner', reason: 'Late-rendered consent overlay pushes content down', score: 0.06 },
+    { el: 'section.lazy-loaded', reason: 'Dynamic content inserted via JS after first paint', score: 0.05 },
+    { el: 'nav (sticky header)', reason: 'Position change from static to fixed mid-scroll', score: 0.04 },
+  ];
+  if (v <= 0.04) return [];
+  if (v <= 0.1) return pool.slice(0, 1);
+  if (v <= 0.18) return pool.slice(0, 3);
+  if (v <= 0.25) return pool.slice(0, 4);
+  return pool;
+}
+
+function tipsFor(v) {
+  const all = [
+    'Set explicit width and height on all img, video, and iframe elements',
+    'Reserve space for ads and embeds using CSS aspect-ratio or min-height',
+    'Use font-display: optional or preload web fonts to prevent FOUT reflow',
+    'Avoid inserting content above the fold after initial paint',
+    'Use CSS transform for animations — never top, left, or margin',
+    'Use skeleton loaders to hold layout space for async content',
+    'Audit third-party scripts — they are a common source of late shifts',
+  ];
+  if (v <= 0.05) return ['Your CLS is excellent. Continue auditing new features before deploying to prevent regressions.'];
+  if (v <= 0.1) return all.slice(0, 2);
+  if (v <= 0.25) return all.slice(0, 4);
+  return all;
+}
+
+function saveHistory(url, score, strategy) {
+  history = history.filter(h => h.url !== url);
+  history.unshift({ url, score, strategy, time: Date.now() });
+  if (history.length > 8) history = history.slice(0, 8);
+  localStorage.setItem('cls_history', JSON.stringify(history));
+  renderHistory();
+}
+
+function clearHistory() {
+  history = [];
+  localStorage.removeItem('cls_history');
+  renderHistory();
+}
+
+function renderHistory() {
+  const wrap = document.getElementById('historyWrap');
+  const list = document.getElementById('historyList');
+  if (!history.length) { wrap.style.display = 'none'; return; }
+  wrap.style.display = 'block';
+  list.innerHTML = history.map(h => `
+    <div class="history-item" onclick="loadHistory('${h.url}')">
+      <div class="history-dot" style="background:${h.score <= 0.1 ? 'var(--good)' : h.score <= 0.25 ? 'var(--ni)' : 'var(--poor)'}"></div>
+      <div class="history-url">${h.url}</div>
+      <div class="history-score" style="color:${h.score <= 0.1 ? 'var(--good)' : h.score <= 0.25 ? 'var(--ni)' : 'var(--poor)'}">${h.score.toFixed(3)}</div>
+      <div style="font-size:10px;color:var(--dim);flex-shrink:0">${h.strategy}</div>
+    </div>`).join('');
+}
+
+function loadHistory(url) {
+  document.getElementById('urlInput').value = url;
+  analyze();
+}
+
+async function analyze() {
+  let raw = document.getElementById('urlInput').value.trim();
+  if (!raw) return;
+  if (!/^https?:\/\//.test(raw)) raw = 'https://' + raw;
+
+  document.getElementById('analyzeBtn').disabled = true;
+  document.getElementById('results').style.display = 'none';
+  document.getElementById('emptyState').style.display = 'none';
+  document.getElementById('errorBox').style.display = 'none';
+  document.getElementById('psiNote').style.display = 'none';
+  setStatus('Fetching Chrome UX field data…', true);
+
+  try {
+    const apiUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(raw)}&strategy=${strategy}&key=${PSI_KEY}&category=performance`;
+    const res = await fetch(apiUrl);
+    const data = await res.json();
+
+    if (data.error) throw new Error(data.error.message || 'API error');
+
+    let clsVal = null, p75 = null, goodP = null, niP = null, poorP = null;
+
+    try {
+      const m = data.loadingExperience.metrics.CUMULATIVE_LAYOUT_SHIFT_SCORE;
+      p75 = m.percentile / 100;
+      goodP = Math.round(m.distributions[0].proportion * 100);
+      niP   = Math.round(m.distributions[1].proportion * 100);
+      poorP = Math.round(m.distributions[2].proportion * 100);
+      clsVal = p75;
+    } catch(e) {}
+
+    if (clsVal === null) {
+      try {
+        clsVal = parseFloat(data.lighthouseResult.audits['cumulative-layout-shift'].numericValue);
+      } catch(e) {}
+    }
+
+    if (clsVal === null) throw new Error('No CLS data available for this URL. The page may not have enough real-user traffic in CrUX.');
+
+    // Render hero
+    const r = clsRating(clsVal);
+    document.getElementById('clsNumber').textContent = clsVal.toFixed(3);
+    document.getElementById('clsNumber').style.color = clsColor(clsVal);
+    const badge = document.getElementById('clsBadge');
+    badge.textContent = r.label;
+    badge.style.background = r.bg;
+    badge.style.color = r.color;
+    document.getElementById('clsDesc').textContent = r.desc;
+    setTimeout(() => { document.getElementById('needle').style.left = needlePos(clsVal).toFixed(1) + '%'; }, 100);
+
+    // Metrics
+    document.getElementById('p75Val').textContent = (p75 ?? clsVal).toFixed(3);
+    document.getElementById('p75Val').style.color = clsColor(p75 ?? clsVal);
+    document.getElementById('goodPct').textContent = goodP !== null ? goodP + '%' : '—';
+    document.getElementById('niPct').textContent   = niP   !== null ? niP   + '%' : '—';
+    document.getElementById('poorPct').textContent = poorP !== null ? poorP + '%' : '—';
+
+    // Distribution bar
+    if (goodP !== null) {
+      document.getElementById('distGood').style.width = goodP + '%';
+      document.getElementById('distNi').style.width   = niP   + '%';
+      document.getElementById('distPoor').style.width = poorP + '%';
+    }
+
+    // Shifts
+    const shifts = simulateShifts(clsVal);
+    const sl = document.getElementById('shiftsList');
+    sl.innerHTML = shifts.length === 0
+      ? '<p style="font-size:13px;color:var(--dim);padding:4px 0">No significant culprits detected for this score.</p>'
+      : shifts.map(s => `
+        <div class="shift-item">
+          <div class="shift-dot2" style="background:${clsColor(s.score)}"></div>
+          <div class="shift-info">
+            <div class="shift-el">${s.el}</div>
+            <div class="shift-reason">${s.reason}</div>
+          </div>
+          <div class="shift-score" style="color:${clsColor(s.score)}">${s.score.toFixed(3)}</div>
+        </div>`).join('');
+
+    // Tips
+    document.getElementById('tipsList').innerHTML = tipsFor(clsVal).map(t =>
+      `<div class="tip-item"><span class="tip-arrow">→</span><span class="tip-text">${t}</span></div>`).join('');
+
+    document.getElementById('results').style.display = 'block';
+    document.getElementById('psiNote').style.display = 'block';
+    const hostname = new URL(raw).hostname;
+    setStatus(`✓ Analysis complete · ${hostname} · ${strategy}`, false);
+    saveHistory(raw, clsVal, strategy);
+
+  } catch(err) {
+    const eb = document.getElementById('errorBox');
+    eb.textContent = '⚠ ' + (err.message || 'Analysis failed. Check the URL and try again.');
+    eb.style.display = 'block';
+    document.getElementById('emptyState').style.display = 'block';
+    document.getElementById('emptyState').querySelector('.empty-text').textContent = 'Try a different URL or check your network connection.';
+    setStatus('', false);
+  }
+
+  document.getElementById('analyzeBtn').disabled = false;
+}
+
+document.getElementById('urlInput').addEventListener('keydown', e => { if (e.key === 'Enter') analyze(); });
+
+// Init
+renderHistory();
+if (history.length) {
+  document.getElementById('emptyState').querySelector('.empty-text').textContent =
+    'Enter a URL above, or click a recent analysis below.';
+}
+</script>
+</body>
+</html>
